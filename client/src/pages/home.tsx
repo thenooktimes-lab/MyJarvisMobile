@@ -15,11 +15,13 @@ import { useState } from "react";
 import { useVoiceRecognition } from "@/hooks/use-voice-recognition";
 import { useTextToSpeech } from "@/hooks/use-text-to-speech";
 import { useJarvisAI } from "@/hooks/use-jarvis-ai";
+import { useBackgroundOperation } from "@/hooks/use-background-operation";
 import { VoiceCommand } from "@/types/jarvis";
 
 export default function Home() {
   const [currentPage, setCurrentPage] = useState('home');
   const [language, setLanguage] = useState<'en' | 'hi' | 'hinglish'>('en');
+  const [backgroundEnabled, setBackgroundEnabled] = useState(false);
   
   const { speak } = useTextToSpeech({ 
     language: language === 'hi' ? 'hi-IN' : 'en-US',
@@ -28,9 +30,24 @@ export default function Home() {
   
   const { sendMessage, response, isProcessing } = useJarvisAI({ language });
 
+  const {
+    isBackgroundEnabled,
+    enableBackgroundOperation,
+    disableBackgroundOperation,
+    storeBackgroundCommand,
+    wakeLock
+  } = useBackgroundOperation();
+
   const handleVoiceCommand = (command: VoiceCommand) => {
     console.log('Voice command received:', command);
-    sendMessage(command.command);
+    
+    if (isBackgroundEnabled && document.hidden) {
+      // Store command for background processing
+      storeBackgroundCommand(command.command, language);
+    } else {
+      // Process immediately
+      sendMessage(command.command);
+    }
   };
 
   const { isListening, toggleListening } = useVoiceRecognition({
@@ -43,6 +60,17 @@ export default function Home() {
   if (response && !isProcessing) {
     speak(response.text);
   }
+
+  // Handle background operation toggle
+  const toggleBackgroundOperation = async () => {
+    if (isBackgroundEnabled) {
+      await disableBackgroundOperation();
+      setBackgroundEnabled(false);
+    } else {
+      const success = await enableBackgroundOperation();
+      setBackgroundEnabled(success);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-background text-foreground overflow-x-hidden pb-20">
@@ -65,6 +93,37 @@ export default function Home() {
             onLanguageChange={setLanguage}
           />
           <SystemSettings />
+          
+          {/* Background Operation Control */}
+          <div className="px-4 mb-6" data-testid="background-operation">
+            <div className="holographic rounded-xl p-4">
+              <h3 className="font-orbitron text-md font-semibold mb-3 holographic-text">
+                Always-On Operation
+              </h3>
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-medium">Background Mode</p>
+                  <p className="text-xs text-muted-foreground">
+                    Keep JARVIS active even when screen is off
+                  </p>
+                  {wakeLock && (
+                    <p className="text-xs text-accent mt-1">Screen Wake Lock Active</p>
+                  )}
+                </div>
+                <button
+                  onClick={toggleBackgroundOperation}
+                  className={`w-12 h-6 rounded-full relative cursor-pointer transition-colors ${
+                    isBackgroundEnabled ? 'bg-accent' : 'bg-muted'
+                  }`}
+                  data-testid="toggle-background-operation"
+                >
+                  <div className={`absolute top-1 w-4 h-4 bg-background rounded-full transition-transform ${
+                    isBackgroundEnabled ? 'right-1 transform' : 'left-1'
+                  }`} />
+                </button>
+              </div>
+            </div>
+          </div>
         </>
       )}
 
